@@ -21,6 +21,8 @@ describe('syndicationUrl', () => {
     expect(url.origin + url.pathname).toBe('https://cdn.syndication.twimg.com/tweet-result')
     expect(url.searchParams.get('id')).toBe('1628832338187636740')
     expect(url.searchParams.get('token')).toBe('3y54libozsy')
+    expect(url.searchParams.get('te6w9w')).toBe('1jb8rpl3lz6y')
+    expect(url.searchParams.get('aab98e')).toBe('2c8x38c730pe')
   })
 })
 

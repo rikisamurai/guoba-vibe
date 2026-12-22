@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises'
+
 import { expect, test, type Page } from '@playwright/test'
 
 import type { ResolvedTweet } from '../lib/types'
@@ -74,5 +76,24 @@ for (const sample of SAMPLES) {
       'href',
       /\/api\/download\?/,
     )
+    if (sample.name === 'public video post') {
+      const preview = page.waitForResponse(body.tweet.media[0].variants[0].rawUrl)
+      await page.getByRole('button', { name: 'Play preview' }).click()
+      const mediaResponse = await preview
+      expect(mediaResponse.ok(), String(mediaResponse.status())).toBe(true)
+      await expect
+        .poll(() => page.locator('video').evaluate((video) => video.currentTime))
+        .toBeGreaterThan(0)
+
+      const download = page.waitForEvent('download')
+      await page.getByRole('link', { name: 'Save' }).click()
+      const file = await download
+      expect(file.suggestedFilename()).toBe(`${sample.authorHandle}_${sample.tweetId}.mp4`)
+      const bytes = await readFile(await file.path())
+      expect(bytes.toString('ascii', 4, 8)).toBe('ftyp')
+      const headers = mediaResponse.headers()
+      const total = headers['content-range']?.split('/')[1] ?? headers['content-length']
+      expect(bytes.length).toBe(Number(total))
+    }
   })
 }

@@ -1,6 +1,6 @@
 import { verifyDownload } from '../lib/sign.js'
 
-export const maxDuration = 60
+export const maxDuration = 300
 
 export async function GET(request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams

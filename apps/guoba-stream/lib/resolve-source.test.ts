@@ -6,6 +6,10 @@ import { resolveTweetSource } from './resolve-source.js'
 
 const TWEET_ID = '1585341984679469056'
 
+function tombstone() {
+  return Response.json({ __typename: 'TweetTombstone', tombstone: {} })
+}
+
 function mockFetch(): ReturnType<typeof vi.fn<typeof fetch>> {
   return vi.fn<typeof fetch>()
 }
@@ -17,6 +21,28 @@ describe('resolveTweetSource', () => {
     const result = await resolveTweetSource(TWEET_ID, fetchImpl)
 
     expect(result.ok).toBe(true)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    const [, init] = fetchImpl.mock.calls[0]
+    expect(new Headers(init?.headers).get('origin')).toBe('https://platform.twitter.com')
+  })
+
+  it('reads all videos from a unified card when mediaDetails is missing', async () => {
+    const video = videoTweet.mediaDetails[0]
+    const card = { media_entities: { first: video, second: video } }
+    const fetchImpl = mockFetch().mockResolvedValueOnce(
+      Response.json({
+        __typename: 'Tweet',
+        id_str: TWEET_ID,
+        card: {
+          name: 'unified_card',
+          binding_values: { unified_card: { string_value: JSON.stringify(card) } },
+        },
+      }),
+    )
+
+    const result = await resolveTweetSource(TWEET_ID, fetchImpl)
+    if (!result.ok) throw new Error(result.reason)
+    expect(result.tweet.media.map((media) => media.index)).toEqual([0, 1])
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
@@ -33,6 +59,7 @@ describe('resolveTweetSource', () => {
 
   it.each([
     ['network failure', new TypeError('fetch failed')],
+    ['forbidden response', Response.json({ error: 'Forbidden.' }, { status: 403 })],
     ['server failure', new Response('down', { status: 503 })],
     [
       'malformed payload',
@@ -59,6 +86,83 @@ describe('resolveTweetSource', () => {
 
     expect(result.ok).toBe(true)
     expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
+
+  it('recovers from a transient FxTwitter NOT_FOUND for the same post', async () => {
+    const id = fxVideoTweet.tweet.id
+    const fetchImpl = mockFetch()
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockResolvedValueOnce(Response.json({ code: 404, message: 'NOT_FOUND' }, { status: 404 }))
+      .mockResolvedValueOnce(Response.json(fxVideoTweet))
+
+    await expect(resolveTweetSource(id, fetchImpl)).resolves.toMatchObject({
+      ok: true,
+      tweet: { id },
+    })
+    expect(fetchImpl.mock.calls.slice(1).map(([url]) => url)).toEqual([
+      `https://api.fxtwitter.com/status/${id}`,
+      `https://api.fxtwitter.com/status/${id}`,
+    ])
+  })
+
+  it('reuses successful fallback media briefly without sharing mutable signed URLs', async () => {
+    const id = '101'
+    const fetchImpl = mockFetch()
+      .mockResolvedValueOnce(tombstone())
+      .mockResolvedValueOnce(Response.json({ tweet: { ...fxVideoTweet.tweet, id } }))
+      .mockResolvedValueOnce(tombstone())
+      .mockResolvedValueOnce(tombstone())
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+
+    const first = await resolveTweetSource(id, fetchImpl)
+    if (!first.ok) throw new Error(first.reason)
+    first.tweet.media[0].variants[0].downloadUrl = 'signed-for-first-request'
+    const second = await resolveTweetSource(id, fetchImpl)
+    if (!second.ok) throw new Error(second.reason)
+    expect(second.tweet.media[0].variants[0].downloadUrl).toBe('')
+    expect(fetchImpl).toHaveBeenCalledTimes(3)
+
+    vi.useFakeTimers()
+    try {
+      vi.advanceTimersByTime(301_000)
+      await expect(resolveTweetSource(id, fetchImpl)).resolves.toEqual({
+        ok: false,
+        reason: 'restricted',
+      })
+      expect(fetchImpl).toHaveBeenCalledTimes(5)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('discards cached media if the primary starts returning a notice', async () => {
+    const id = '102'
+    const notice = { __typename: 'TweetTombstone', tombstone: { text: { text: 'Deleted' } } }
+    const fetchImpl = mockFetch()
+      .mockResolvedValueOnce(tombstone())
+      .mockResolvedValueOnce(Response.json({ tweet: { ...fxVideoTweet.tweet, id } }))
+      .mockResolvedValueOnce(Response.json(notice))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+
+    await expect(resolveTweetSource(id, fetchImpl)).resolves.toMatchObject({ ok: true })
+    await expect(resolveTweetSource(id, fetchImpl)).resolves.toEqual({
+      ok: false,
+      reason: 'restricted',
+    })
+  })
+
+  it('stops after one NOT_FOUND retry and preserves the primary failure', async () => {
+    const fetchImpl = mockFetch()
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockImplementation(async () =>
+        Response.json({ code: 404, message: 'NOT_FOUND' }, { status: 404 }),
+      )
+
+    await expect(resolveTweetSource(TWEET_ID, fetchImpl)).resolves.toEqual({
+      ok: false,
+      reason: 'upstream',
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(3)
   })
 
   it.each([

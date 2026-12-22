@@ -8,8 +8,11 @@ pick quality, save — including batch download for multi-video posts. Mobile-fi
 - `api/resolve` — validates the `X-Access-Key` header, normalizes the link
   (x.com / twitter.com / mobile / `/i/status/` / t.co; query params are stripped
   structurally — the parser only ever reads the pathname), tries X's syndication
-  API first and FxTwitter after restricted or recoverable upstream failures, then
+  API first and FxTwitter after restricted or recoverable upstream failures (including
+  HTTP 403). It retries a transient FxTwitter `NOT_FOUND` once, then
   returns media with short-lived HMAC-signed download links (1h TTL).
+  For empty X tombstones, each server instance can reuse up to 32 successful
+  FxTwitter results for five minutes. Download links are signed per request.
 - `api/download` — verifies the signature (no key needed; the signature is the
   authorization, because `<a>` navigation can't send headers), then streams the
   mp4 from `video.twimg.com` with `Content-Disposition: attachment`. A host
@@ -89,7 +92,7 @@ browser snapshots, source, console, and network requests:
 
 These commands call external services and can fail because of X rate limits,
 upstream outages, or deleted test posts. They do not use production credentials
-and the automated scenarios do not download the complete video.
+and the public sample checks preview playback and downloads the MP4 to verify its size.
 
 ## Known limits
 

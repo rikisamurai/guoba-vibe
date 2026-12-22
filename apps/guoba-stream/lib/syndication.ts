@@ -1,3 +1,4 @@
+import { embedParams } from './embed-params.js'
 import type { MediaItem, MediaKind, MediaVariant, ResolvedTweet } from './types.js'
 
 export function syndicationToken(tweetId: string): string {
@@ -5,7 +6,11 @@ export function syndicationToken(tweetId: string): string {
 }
 
 export function syndicationUrl(tweetId: string): string {
-  const params = new URLSearchParams({ id: tweetId, token: syndicationToken(tweetId) })
+  const params = new URLSearchParams({
+    id: tweetId,
+    token: syndicationToken(tweetId),
+    ...embedParams(tweetId),
+  })
   return `https://cdn.syndication.twimg.com/tweet-result?${params.toString()}`
 }
 
