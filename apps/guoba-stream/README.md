@@ -36,6 +36,28 @@ pick quality, save — including batch download for multi-video posts. Mobile-fi
   Syndication and FxTwitter requests; intended for manual or scheduled checks
 - `pnpm lint` / `pnpm build`
 
+## Verify video resolution and downloads
+
+The [video recovery fix](https://github.com/rikisamurai/guoba-vibe/commit/abf7c212f6a93103a07d009e814f7111d362ec80)
+addressed two independent 403s. Syndication rejected the old embed request,
+and the video CDN rejected browser previews carrying the site's referrer.
+A successful Fetch can still be followed by a broken preview or a partial file.
+
+1. Run `pnpm test:e2e:live` for the public and fallback samples. To check
+   Syndication independently, confirm the public sample returns MP4 variants
+   without a request to FxTwitter. A warm instance can reuse fallback media
+   for five minutes, so use a fresh server for a cold check.
+2. For a multi-video post, check each card and save each file separately.
+   Some posts store videos in `unified_card` instead of `mediaDetails`.
+3. On the deployed site, verify that **Play preview** advances, then click
+   **Save**. For a transfer lasting over 60 seconds, check that the saved
+   size matches the full response length and that the file plays to the end.
+   The local dev server does not enforce Vercel's function timeout.
+
+Pull requests targeting `main` that touch this app run Lint and Guoba Stream
+E2E with mocked responses. Guoba Stream Live E2E runs separately on a
+schedule or by manual dispatch against the selected branch.
+
 ## Watch the Live E2E
 
 The default `pnpm test:e2e:live` command runs headless. The following modes show
