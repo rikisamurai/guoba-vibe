@@ -15,9 +15,10 @@ export async function pingAccessKey(key: string): Promise<boolean> {
 }
 
 export async function resolveTweet(url: string, key: string): Promise<ResolveOutcome> {
+  const [cleanUrl] = url.split(/[?#]/, 1)
   let res: Response
   try {
-    res = await fetch(`/api/resolve?url=${encodeURIComponent(url)}`, {
+    res = await fetch(`/api/resolve?url=${encodeURIComponent(cleanUrl)}`, {
       headers: { 'x-access-key': key },
     })
   } catch {

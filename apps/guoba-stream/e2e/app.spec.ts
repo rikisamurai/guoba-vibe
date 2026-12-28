@@ -59,6 +59,24 @@ test('clears a pasted URL during fetch without cancelling the result', async ({ 
   await expect(page.getByText('@sana_films')).toBeVisible()
 })
 
+for (const [path, suffix] of [
+  ['https://x.com/sana_films/status/1585341984679469056', '?RO=sample&s=46，'],
+  ['https://twitter.com/sana_films/status/1585341984679469056/video/2', '?t=track#part'],
+  ['https://t.co/short', '?s=46'],
+]) {
+  test(`sends only the clean link to the resolver for ${path}`, async ({ page }) => {
+    await seedAccessKey(page)
+    await page.route('**/api/resolve*', (route) => route.fulfill({ json: RESOLVED_TWEET }))
+    await page.goto('/')
+    const input = page.getByRole('textbox', { name: 'Tweet URL' })
+    await input.fill(path + suffix)
+    const request = page.waitForRequest('**/api/resolve*')
+    await page.getByRole('button', { name: 'Fetch' }).click()
+    expect(new URL((await request).url()).search).toBe(`?url=${encodeURIComponent(path)}`)
+    await expect(input).toHaveValue(path + suffix)
+  })
+}
+
 test('resolves a post into selectable media cards', async ({ page }) => {
   await seedAccessKey(page)
   await page.route('**/api/resolve*', (route) => route.fulfill({ json: RESOLVED_TWEET }))
