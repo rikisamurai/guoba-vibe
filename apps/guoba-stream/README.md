@@ -5,9 +5,10 @@ pick quality, save — including batch download for multi-video posts. Mobile-fi
 
 ## How it works
 
-- `api/resolve` — validates the `X-Access-Key` header, normalizes the link
-  (x.com / twitter.com / mobile / `/i/status/` / t.co; query params are stripped
-  structurally — the parser only ever reads the pathname), tries X's syndication
+- The browser removes the query string and fragment from the pasted link before
+  sending it to `api/resolve`. The original text stays in the input.
+- `api/resolve` — validates the `X-Access-Key` header, extracts the post ID from
+  the path (x.com / twitter.com / mobile / `/i/status/` / t.co), tries X's syndication
   API first and FxTwitter after restricted or recoverable upstream failures (including
   HTTP 403). It retries a transient FxTwitter `NOT_FOUND` once. If X returned
   an empty tombstone and FxTwitter failed, the server sends only the post ID to
