@@ -1,12 +1,14 @@
 import { setTimeout as delay } from 'node:timers/promises'
 
 import { fxTweetUrl, mapFxTweet, type RawFxResponse } from './fxtwitter.js'
+import { isRecord } from './is-record.js'
 import {
   mapTweetResult,
   type MappedTweet,
   type RawTweetResult,
   syndicationUrl,
 } from './syndication.js'
+import { resolveVxTweet } from './vxtwitter.js'
 
 export type ResolveSourceResult = MappedTweet | { ok: false; reason: 'invalid_link' | 'upstream' }
 
@@ -18,12 +20,6 @@ interface PrimaryAttempt {
 
 const FALLBACK_TTL_MS = 5 * 60_000
 const recentFallbacks = new Map<string, { expires: number; result: MappedTweet }>()
-
-type UnknownRecord = Record<string, unknown>
-
-function isRecord(value: unknown): value is UnknownRecord {
-  return typeof value === 'object' && value !== null
-}
 
 function isRawVariant(value: unknown): boolean {
   return (
@@ -113,7 +109,7 @@ async function resolvePrimary(tweetId: string, fetchImpl: typeof fetch): Promise
   }
 }
 
-async function resolveFallback(
+async function resolveFxTweet(
   tweetId: string,
   fetchImpl: typeof fetch,
 ): Promise<MappedTweet | null> {
@@ -153,7 +149,10 @@ export async function resolveTweetSource(
   }
   recentFallbacks.delete(tweetId)
   if (!primary.shouldFallback) return primary.result
-  const fallback = await resolveFallback(tweetId, fetchImpl)
+  let fallback = await resolveFxTweet(tweetId, fetchImpl)
+  if (!fallback && primary.emptyTombstone) {
+    fallback = await resolveVxTweet(tweetId, fetchImpl)
+  }
   if (primary.emptyTombstone && fallback?.ok && fallback.tweet.id === tweetId) {
     const oldest = recentFallbacks.keys().next().value
     if (recentFallbacks.size >= 32 && oldest) recentFallbacks.delete(oldest)

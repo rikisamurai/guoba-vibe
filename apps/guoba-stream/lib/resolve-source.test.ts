@@ -113,6 +113,7 @@ describe('resolveTweetSource', () => {
       .mockResolvedValueOnce(tombstone())
       .mockResolvedValueOnce(tombstone())
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
 
     const first = await resolveTweetSource(id, fetchImpl)
     if (!first.ok) throw new Error(first.reason)
@@ -129,7 +130,7 @@ describe('resolveTweetSource', () => {
         ok: false,
         reason: 'restricted',
       })
-      expect(fetchImpl).toHaveBeenCalledTimes(5)
+      expect(fetchImpl).toHaveBeenCalledTimes(6)
     } finally {
       vi.useRealTimers()
     }
@@ -149,6 +150,60 @@ describe('resolveTweetSource', () => {
       ok: false,
       reason: 'restricted',
     })
+    expect(fetchImpl).toHaveBeenCalledTimes(4)
+  })
+
+  it('uses VXTwitter for an empty tombstone after both FxTwitter attempts fail', async () => {
+    const id = '103'
+    const src = 'https://video.twimg.com/vid/720x720/one.mp4?tag=29'
+    const item = { type: 'video', url: src, duration_millis: 193747 }
+    const data = {
+      tweetID: id,
+      user_screen_name: 'sample',
+      media_extended: [
+        { type: 'image', url: 'https://pbs.twimg.com/photo.jpg' },
+        item,
+        { ...item, url: src.replace('one', 'two') },
+      ],
+    }
+    const fetchImpl = mockFetch()
+      .mockResolvedValueOnce(tombstone())
+      .mockResolvedValueOnce(Response.json({ message: 'NOT_FOUND' }, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ message: 'NOT_FOUND' }, { status: 404 }))
+      .mockResolvedValueOnce(Response.json(data))
+      .mockResolvedValueOnce(tombstone())
+
+    const result = await resolveTweetSource(id, fetchImpl)
+    expect(result).toMatchObject({
+      ok: true,
+      tweet: {
+        id,
+        authorHandle: 'sample',
+        media: [
+          { index: 0, durationMs: 193747, variants: [{ label: '720p', rawUrl: src }] },
+          { index: 1, variants: [{ rawUrl: src.replace('one', 'two') }] },
+        ],
+      },
+    })
+    expect(fetchImpl.mock.calls[3][0]).toBe('https://api.vxtwitter.com/i/status/103')
+    await expect(resolveTweetSource(id, fetchImpl)).resolves.toEqual(result)
+    expect(fetchImpl).toHaveBeenCalledTimes(5)
+  })
+
+  it.each([
+    ['999', 'https://video.twimg.com/vid/wrong-post.mp4'],
+    ['104', 'https://video.twimg.com.example.org/vid/not-trusted.mp4'],
+    ['104', 'https://video.twimg.com/vid/playlist.m3u8'],
+  ])('rejects mismatched or unusable VXTwitter media %s %s', async (tweetID, url) => {
+    const fetchImpl = mockFetch()
+      .mockResolvedValueOnce(tombstone())
+      .mockRejectedValueOnce(new TypeError('network error'))
+      .mockResolvedValueOnce(Response.json({ tweetID, media_extended: [{ type: 'video', url }] }))
+    await expect(resolveTweetSource('104', fetchImpl)).resolves.toEqual({
+      ok: false,
+      reason: 'restricted',
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(3)
   })
 
   it('stops after one NOT_FOUND retry and preserves the primary failure', async () => {

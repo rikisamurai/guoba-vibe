@@ -9,10 +9,11 @@ pick quality, save — including batch download for multi-video posts. Mobile-fi
   (x.com / twitter.com / mobile / `/i/status/` / t.co; query params are stripped
   structurally — the parser only ever reads the pathname), tries X's syndication
   API first and FxTwitter after restricted or recoverable upstream failures (including
-  HTTP 403). It retries a transient FxTwitter `NOT_FOUND` once, then
-  returns media with short-lived HMAC-signed download links (1h TTL).
-  For empty X tombstones, each server instance can reuse up to 32 successful
-  FxTwitter results for five minutes. Download links are signed per request.
+  HTTP 403). It retries a transient FxTwitter `NOT_FOUND` once. If X returned
+  an empty tombstone and FxTwitter failed, the server sends only the post ID to
+  [VXTwitter](https://github.com/dylanpdx/BetterTwitFix/blob/main/api.md).
+  For empty tombstones each instance can reuse up to 32 successful fallback
+  results for five minutes. Download links are signed per request (1h TTL).
 - `api/download` — verifies the signature (no key needed; the signature is the
   authorization, because `<a>` navigation can't send headers), then streams the
   mp4 from `video.twimg.com` with `Content-Disposition: attachment`. A host
@@ -33,7 +34,7 @@ pick quality, save — including batch download for multi-video posts. Mobile-fi
 - `pnpm dev` — Vite + local `/api` bridge (`dev-api-plugin.ts`, dev-only)
 - `pnpm test` / `pnpm test:e2e` — Vitest unit suite / Playwright (Desktop Chrome + iPhone 13)
 - `pnpm test:e2e:live` — Chromium through the local `/api` bridge with real
-  Syndication and FxTwitter requests; intended for manual or scheduled checks
+  upstream requests; intended for manual or scheduled checks
 - `pnpm lint` / `pnpm build`
 
 ## Verify video resolution and downloads
@@ -118,9 +119,7 @@ and the public sample checks preview playback and downloads the MP4 to verify it
 
 ## Known limits
 
-- Both syndication and FxTwitter are unofficial; if both fail, resolve returns the
-  "upstream" error and this needs a new data source.
-- Sensitive posts fall back to FxTwitter when Syndication restricts them;
-  login-gated, deleted, or otherwise unavailable posts still show a clear error.
+- VXTwitter supplies one MP4 rendition per video. If all available sources fail,
+  the resolver preserves the original Syndication error.
 - Batch download fires N separate downloads; browsers may ask once for
   multi-download permission (iOS Safari confirms each file).
